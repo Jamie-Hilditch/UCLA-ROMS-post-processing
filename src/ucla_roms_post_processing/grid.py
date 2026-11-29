@@ -4,7 +4,6 @@ from typing import Literal
 
 import numpy as np
 import xarray as xr
-import xgcm
 
 
 def add_s_coordinates(ds: xr.Dataset) -> xr.Dataset:
@@ -43,16 +42,3 @@ def add_z_coordinates(ds: xr.Dataset) -> xr.Dataset:
     ds["z_rho"] = compute_z_rho(ds)
     ds["z_w"] = compute_z_w(ds)
     return ds
-
-def create_xgrid(ds: xr.Dataset) -> xgcm.Grid:
-    """Create am xgcm grid."""
-    return xgcm.Grid(
-        ds,
-        coords={
-            "X": {"center": "xi_rho", "inner": "xi_u"},
-            "Y": {"center": "eta_rho", "inner": "eta_v"},
-            "Z": {"center": "s_rho", "outer": "s_w"}
-        },
-        autoparse_metadata=False,
-        periodic=False
-    )
