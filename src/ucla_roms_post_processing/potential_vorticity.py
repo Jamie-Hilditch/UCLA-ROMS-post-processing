@@ -171,22 +171,20 @@ def add_potential_vorticity(
     dz: xr.DataArray | None = None,
     scaling: float = 1.0,
 ) -> xr.Dataset:
-    """Add a ``potential_vorticity`` variable to the dataset.
+    """Return a new dataset with a ``potential_vorticity`` variable added.
 
     See :func:`compute_potential_vorticity` for the parameters.
     """
-    ds["potential_vorticity"] = compute_potential_vorticity(
+    pv = compute_potential_vorticity(
         ds,
         tracer=tracer,
         dz=dz,
         scaling=scaling,
     )
-    ds["potential_vorticity"].attrs.update(
-        {
-            "long_name": "Hydrostatic Ertel potential vorticity",
-            "units": f"({ds[tracer].attrs.get('units', tracer)}) m-1 s-1",
-            "tracer": tracer,
-            "scaling": scaling,
-        }
+    pv = pv.assign_attrs(
+        long_name="Hydrostatic Ertel potential vorticity",
+        units=f"({ds[tracer].attrs.get('units', tracer)}) m-1 s-1",
+        tracer=tracer,
+        scaling=scaling,
     )
-    return ds
+    return ds.assign(potential_vorticity=pv)

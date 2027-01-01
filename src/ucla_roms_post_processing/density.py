@@ -203,9 +203,9 @@ def compute_buoyancy(
 
 
 def add_insitu_density(ds: xr.Dataset) -> xr.Dataset:
-    """Add insitudensity variable to the dataset."""
+    """Return a new dataset with an ``insitu_density`` variable added."""
     z = compute_z_rho(ds)
-    ds["insitu_density"] = xr.apply_ufunc(
+    density = xr.apply_ufunc(
         compute_density,
         ds["temp"],
         ds["salt"],
@@ -214,25 +214,23 @@ def add_insitu_density(ds: xr.Dataset) -> xr.Dataset:
         output_core_dims=[[]],
         dask="allowed",
     )
-    ds["insitu_density"].attrs.update(
-        {
-            "standard_name": "sea_water_density",
-            "long_name": "In-situ seawater density",
-            "units": "kg m-3",
-        }
+    density = density.assign_attrs(
+        standard_name="sea_water_density",
+        long_name="In-situ seawater density",
+        units="kg m-3",
     )
-    return ds
+    return ds.assign(insitu_density=density)
 
 
 def add_potential_density(ds: xr.Dataset, zref: float = 0.0) -> xr.Dataset:
-    """Add potential density variable to the dataset.
+    """Return a new dataset with a ``potential_density`` variable added.
 
     Parameters
     ----------
     zref: float, optional
         Vertical coordinate reference value [m] (Default: 0.0).
     """
-    ds["potential_density"] = xr.apply_ufunc(
+    sigma = xr.apply_ufunc(
         compute_potential_density,
         ds["temp"],
         ds["salt"],
@@ -249,20 +247,19 @@ def add_potential_density(ds: xr.Dataset, zref: float = 0.0) -> xr.Dataset:
         attrs["standard_name"] = "sea_water_sigma_theta"
     else:
         attrs["comment"] = f"Potential density anomaly referenced to zref={zref} m"
-    ds["potential_density"].attrs.update(attrs)
-    return ds
+    return ds.assign(potential_density=sigma.assign_attrs(attrs))
 
 
 def add_buoyancy(
     ds: xr.Dataset, zref: float = 0.0, rho0: float | None = None
 ) -> xr.Dataset:
-    """Add buoyancy variable to the dataset.
+    """Return a new dataset with a ``buoyancy`` variable added.
 
     If rho0 is not provided, it will be taken from the dataset attributes or default to 1025.0.
     """
     if rho0 is None:
         rho0 = ds.attrs.get("rho0", DEFAULT_RHO0)
-    ds["buoyancy"] = xr.apply_ufunc(
+    buoyancy = xr.apply_ufunc(
         compute_buoyancy,
         ds["temp"],
         ds["salt"],
@@ -271,11 +268,9 @@ def add_buoyancy(
         dask="allowed",
         kwargs={"zref": zref, "rho0": rho0},
     )
-    ds["buoyancy"].attrs.update(
-        {
-            "standard_name": "specific_buoyancy",
-            "long_name": "Seawater buoyancy",
-            "units": "m s-2",
-        }
+    buoyancy = buoyancy.assign_attrs(
+        standard_name="specific_buoyancy",
+        long_name="Seawater buoyancy",
+        units="m s-2",
     )
-    return ds
+    return ds.assign(buoyancy=buoyancy)
