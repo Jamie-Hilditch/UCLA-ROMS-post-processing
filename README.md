@@ -95,8 +95,21 @@ density functions also accept plain NumPy arrays.
   is at z = −h and the free surface at z = ζ.
 - Variables stay on their ROMS grid points. Potential vorticity is returned at rho-points on
   the `s_rho` levels.
+- Results have their dimensions ordered `(time, s, eta, xi)`, as ROMS writes them, whatever
+  the order of the input.
 - Density, buoyancy and potential vorticity carry `units` and `long_name` attributes. The
   level heights `z_rho` and `z_w` are in metres.
+
+## Dask and memory
+
+- Results keep the chunks of their inputs. Chunking by time, e.g. `chunks={"time": 1}`,
+  works well.
+- Each time step is then processed independently, and peak memory is set by the number of
+  threads or workers, not by the length of the run.
+- Potential vorticity needs roughly six 4-D fields of one time step in memory per thread,
+  or about eleven if buoyancy is computed in the same graph.
+- Computing or saving `buoyancy` first reduces that cost, and so does limiting the number
+  of workers.
 
 ## Numerical notes
 
