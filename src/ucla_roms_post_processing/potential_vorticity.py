@@ -35,6 +35,7 @@ Discretisation:
 
 import xarray as xr
 
+from ._dims import to_roms_order
 from .grid import compute_z_rho
 from .stencils import diff_expand_nan, diff_reduce, interp_expand_nan, interp_reduce
 
@@ -71,7 +72,8 @@ def _compute_relative_vorticity(ds: xr.Dataset) -> xr.DataArray:
     pn_psi = interp_reduce(
         interp_reduce(ds["pn"], "xi_rho", "xi_u"), "eta_rho", "eta_v"
     )
-    zeta = pm_psi * pn_psi * circulation
+    # circulation first so the result keeps its (time, s, eta, xi) order
+    zeta = circulation * (pm_psi * pn_psi)
 
     zeta = interp_expand_nan(zeta, "xi_u", "xi_rho")
     return interp_expand_nan(zeta, "eta_v", "eta_rho")
@@ -229,29 +231,32 @@ def compute_potential_vorticity(
     Returns
     -------
     xarray.DataArray
-        Potential vorticity on (s_rho, eta_rho, xi_rho), in units of
+        Potential vorticity on (time, s_rho, eta_rho, xi_rho), in units of
         [tracer] m-1 s-1 times ``scaling`` (s-3 for buoyancy). The top and
         bottom s-levels and the outer ring of horizontal points are NaN.
     """
-    if dz is None:
-        dz = _compute_dz(ds)
+    # Work in ROMS order (time, s, eta, xi); free if the input already is. In
+    # every product below the 4-D operand comes first and the 2-D grid fields
+    # (eta, xi) broadcast as trailing dimensions, so no transposes are needed.
+    ds = to_roms_order(ds)
+    dz = _compute_dz(ds) if dz is None else to_roms_order(dz)
 
     # vertical vorticity contribution: (f + zeta) * b_s
     dtracer_dpi = _compute_dtracer_dpi(ds, tracer)
-    pv = (ds["f"] + _compute_relative_vorticity(ds)) * dtracer_dpi
+    pv = dtracer_dpi * (_compute_relative_vorticity(ds) + ds["f"])
 
     # add the baroclinic term from zonal shear and meridional tracer gradient
     du_dpi = _compute_du_dpi(ds)
     dtracer_deta = _compute_dtracer_deta(ds, tracer)
-    pv += ds["pn"] * du_dpi * dtracer_deta
+    pv = pv + du_dpi * ds["pn"] * dtracer_deta
 
     # subtract the baroclinic term from meridional shear and zonal tracer gradient
     dv_dpi = _compute_dv_dpi(ds)
     dtracer_dxi = _compute_dtracer_dxi(ds, tracer)
-    pv -= ds["pm"] * dv_dpi * dtracer_dxi
+    pv = pv - dv_dpi * ds["pm"] * dtracer_dxi
 
     # divide by the vertical metric to convert s-differences to z-derivatives
-    return scaling * pv / dz
+    return pv / dz * scaling
 
 
 def add_potential_vorticity(
