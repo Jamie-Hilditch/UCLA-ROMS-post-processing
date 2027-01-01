@@ -21,6 +21,7 @@ def add_grid_stretching(ds: xr.Dataset, Vtransform: Literal[1, 2] = 2) -> xr.Dat
     ds["Vtransform"] = Vtransform
     return ds
 
+
 def compute_z_rho(ds: xr.Dataset) -> xr.DataArray:
     """Compute z_rho from s-coordinates and grid stretching."""
     if "z_rho" in ds:
@@ -29,6 +30,7 @@ def compute_z_rho(ds: xr.Dataset) -> xr.DataArray:
     S = (ds["s_rho"] * hc + ds["Cs_r"] * ds["h"]) / (hc + ds["h"])
     return ds["zeta"] + S * (ds["zeta"] + ds["h"])
 
+
 def compute_z_w(ds: xr.Dataset) -> xr.DataArray:
     """Compute z_w from s-coordinates and grid stretching."""
     if "z_w" in ds:
@@ -36,6 +38,7 @@ def compute_z_w(ds: xr.Dataset) -> xr.DataArray:
     hc = ds.attrs["hc"]
     S = (ds["s_w"] * hc + ds["Cs_w"] * ds["h"]) / (hc + ds["h"])
     return ds["zeta"] + S * (ds["zeta"] + ds["h"])
+
 
 def add_z_coordinates(ds: xr.Dataset) -> xr.Dataset:
     """Add z_rho and z_w coordinates to the dataset."""

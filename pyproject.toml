@@ -26,5 +26,5 @@ sherlock = [
     "pyarrow==19",
 ]
 
-[tools.ruff]
+[tool.ruff.lint]
 extend-select = ["I"]

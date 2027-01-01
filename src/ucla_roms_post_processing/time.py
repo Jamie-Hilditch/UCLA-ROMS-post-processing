@@ -8,6 +8,7 @@ def make_ocean_time_dim(ds: xr.Dataset) -> xr.Dataset:
     """Make ocean time the dimension."""
     return ds.swap_dims(time="ocean_time")
 
+
 def add_time_coordinate(ds: xr.Dataset, origin: np.datetime64) -> xr.Dataset:
     """Add time coordinate to the dataset."""
     nanoseconds = ds["ocean_time"].values * 1e9

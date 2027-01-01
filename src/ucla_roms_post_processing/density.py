@@ -224,9 +224,7 @@ def add_insitu_density(ds: xr.Dataset) -> xr.Dataset:
     return ds
 
 
-def add_potential_density(
-    ds: xr.Dataset, zref: float = 0.0
-) -> xr.Dataset:
+def add_potential_density(ds: xr.Dataset, zref: float = 0.0) -> xr.Dataset:
     """Add potential density variable to the dataset.
 
     Parameters
@@ -250,9 +248,7 @@ def add_potential_density(
     if zref == 0.0:
         attrs["standard_name"] = "sea_water_sigma_theta"
     else:
-        attrs["comment"] = (
-            f"Potential density anomaly referenced to zref={zref} m"
-        )
+        attrs["comment"] = f"Potential density anomaly referenced to zref={zref} m"
     ds["potential_density"].attrs.update(attrs)
     return ds
 
