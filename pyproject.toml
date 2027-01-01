@@ -28,10 +28,6 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.14.5",
 ]
-sherlock = [
-    "netcdf4!=1.7.3",
-    "pyarrow==19",
-]
 
 [tool.ruff.lint]
 extend-select = [
