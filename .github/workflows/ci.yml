@@ -64,6 +64,6 @@ jobs:
           uv run --isolated --no-project --python 3.10
           --with-editable .
           --with "numpy==1.26.*"
-          --with "xarray[io,parallel]==2024.1.*"
+          --with "xarray[io,parallel]==2025.1.2"
           --with pytest
           pytest

@@ -11,7 +11,7 @@ license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.26",
-    "xarray[io,parallel]>=2024.1",
+    "xarray[io,parallel]>=2025.1.2",
 ]
 
 [project.urls]
