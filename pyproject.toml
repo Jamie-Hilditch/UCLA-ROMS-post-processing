@@ -18,6 +18,7 @@ build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
+    "numpydoc>=1.11.0",
     "pytest>=9.2.0",
     "ruff>=0.14.5",
 ]
@@ -27,4 +28,35 @@ sherlock = [
 ]
 
 [tool.ruff.lint]
-extend-select = ["I"]
+extend-select = [
+    "I",     # isort
+    "D",     # pydocstyle, numpy convention below
+    "D417",  # every argument documented (off by default under the numpy convention)
+    # pydoclint: returns, yields and raises documented. These are preview rules in
+    # ruff, enabled individually via explicit-preview-rules.
+    "DOC201",
+    "DOC202",
+    "DOC402",
+    "DOC403",
+    "DOC501",
+    # DOC502 is not enabled: it objects to documenting exceptions raised by helpers.
+]
+preview = true
+explicit-preview-rules = true
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D", "DOC"]
+
+# Complements ruff: checks docstrings against the signatures, e.g. that every
+# argument is documented (PR01) even when there is no Parameters section.
+# Run with: uv run numpydoc lint src/ucla_roms_post_processing/*.py
+[tool.numpydoc_validation]
+checks = [
+    "all",
+    "EX01",  # no Examples section
+    "SA01",  # no See Also section
+    "ES01",  # no extended summary
+]

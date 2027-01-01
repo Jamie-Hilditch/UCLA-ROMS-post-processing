@@ -15,8 +15,10 @@ the vertical metric z_s, so no explicit slope corrections are needed.
 Throughout this module "pi" denotes the s-index (vertical computational) direction, so
 e.g. ``_compute_dv_dpi`` is the difference of v between adjacent s-levels.
 
-Discretisation
---------------
+Notes
+-----
+Discretisation:
+
 * Vertical derivatives use a centred two-cell stencil on rho levels: a quantity is
   differenced out to w-levels and averaged back, i.e. (q[k+1] - q[k-1]) / 2. The vertical
   metric ``dz`` is computed with the *same* stencil applied to z_rho, so fields that are
@@ -38,11 +40,23 @@ from .stencils import diff_expand_nan, diff_reduce, interp_expand_nan, interp_re
 
 
 def _compute_relative_vorticity(ds: xr.Dataset) -> xr.DataArray:
-    """Compute the relative vorticity at rho-points, including curvilinear metric terms.
+    """Compute the relative vorticity, including curvilinear metric terms.
 
-    zeta = pm * pn * [d(v / pn)/dxi - d(u / pm)/deta], evaluated in circulation form at
-    psi-points (circulation around a psi-cell divided by its area) and averaged to rho.
-    On a uniform grid this reduces exactly to pm * dv/dxi - pn * du/deta.
+    zeta = pm * pn * [d(v / pn)/dxi - d(u / pm)/deta], evaluated in circulation
+    form at psi-points (circulation around a psi-cell divided by its area) and
+    averaged to rho-points. On a uniform grid this reduces exactly to
+    pm * dv/dxi - pn * du/deta.
+
+    Parameters
+    ----------
+    ds : xarray.Dataset
+        Dataset with ``u``, ``v``, ``pm`` and ``pn``.
+
+    Returns
+    -------
+    xarray.DataArray
+        Relative vorticity [s-1] at rho-points on each s-level, NaN on the
+        outer ring of horizontal points.
     """
     dn_v = 1 / interp_reduce(ds["pn"], "eta_rho", "eta_v")
     dm_u = 1 / interp_reduce(ds["pm"], "xi_rho", "xi_u")
@@ -64,7 +78,18 @@ def _compute_relative_vorticity(ds: xr.Dataset) -> xr.DataArray:
 
 
 def _compute_dv_dpi(ds: xr.Dataset) -> xr.DataArray:
-    """Compute the s-index difference of v at rho-points."""
+    """Compute the s-index difference of v at rho-points.
+
+    Parameters
+    ----------
+    ds : xarray.Dataset
+        Dataset passed to :func:`compute_potential_vorticity`.
+
+    Returns
+    -------
+    xarray.DataArray
+        Centred two-cell difference of v in s, averaged to rho-points.
+    """
     dv_dpi = diff_expand_nan(ds.v, "s_rho", "s_w", ds["s_w"])
     dv_dpi = interp_reduce(dv_dpi, "s_w", "s_rho", ds["s_rho"])
     dv_dpi = interp_expand_nan(dv_dpi, "eta_v", "eta_rho")
@@ -72,7 +97,18 @@ def _compute_dv_dpi(ds: xr.Dataset) -> xr.DataArray:
 
 
 def _compute_du_dpi(ds: xr.Dataset) -> xr.DataArray:
-    """Compute the s-index difference of u at rho-points."""
+    """Compute the s-index difference of u at rho-points.
+
+    Parameters
+    ----------
+    ds : xarray.Dataset
+        Dataset passed to :func:`compute_potential_vorticity`.
+
+    Returns
+    -------
+    xarray.DataArray
+        Centred two-cell difference of u in s, averaged to rho-points.
+    """
     du_dpi = diff_expand_nan(ds.u, "s_rho", "s_w", ds["s_w"])
     du_dpi = interp_reduce(du_dpi, "s_w", "s_rho", ds["s_rho"])
     du_dpi = interp_expand_nan(du_dpi, "xi_u", "xi_rho")
@@ -80,19 +116,58 @@ def _compute_du_dpi(ds: xr.Dataset) -> xr.DataArray:
 
 
 def _compute_dtracer_dxi(ds: xr.Dataset, tracer: str = "buoyancy") -> xr.DataArray:
-    """Compute the xi-index difference of a tracer at rho-points."""
+    """Compute the xi-index difference of a tracer at rho-points.
+
+    Parameters
+    ----------
+    ds : xarray.Dataset
+        Dataset passed to :func:`compute_potential_vorticity`.
+    tracer : str, default "buoyancy"
+        Name of the tracer variable.
+
+    Returns
+    -------
+    xarray.DataArray
+        Centred two-cell difference of the tracer in xi.
+    """
     dtracer_dxi = diff_reduce(ds[tracer], "xi_rho", "xi_u")
     return interp_expand_nan(dtracer_dxi, "xi_u", "xi_rho")
 
 
 def _compute_dtracer_deta(ds: xr.Dataset, tracer: str = "buoyancy") -> xr.DataArray:
-    """Compute the eta-index difference of a tracer at rho-points."""
+    """Compute the eta-index difference of a tracer at rho-points.
+
+    Parameters
+    ----------
+    ds : xarray.Dataset
+        Dataset passed to :func:`compute_potential_vorticity`.
+    tracer : str, default "buoyancy"
+        Name of the tracer variable.
+
+    Returns
+    -------
+    xarray.DataArray
+        Centred two-cell difference of the tracer in eta.
+    """
     dtracer_deta = diff_reduce(ds[tracer], "eta_rho", "eta_v")
     return interp_expand_nan(dtracer_deta, "eta_v", "eta_rho")
 
 
 def _compute_dtracer_dpi(ds: xr.Dataset, tracer: str = "buoyancy") -> xr.DataArray:
-    """Compute the s-index difference of a tracer at rho-points."""
+    """Compute the s-index difference of a tracer at rho-points.
+
+    Parameters
+    ----------
+    ds : xarray.Dataset
+        Dataset passed to :func:`compute_potential_vorticity`.
+    tracer : str, default "buoyancy"
+        Name of the tracer variable.
+
+    Returns
+    -------
+    xarray.DataArray
+        Centred two-cell difference of the tracer in s.
+    """
     dtracer_dpi = diff_expand_nan(ds[tracer], "s_rho", "s_w", ds["s_w"])
     return interp_reduce(dtracer_dpi, "s_w", "s_rho", ds["s_rho"])
 
@@ -100,8 +175,19 @@ def _compute_dtracer_dpi(ds: xr.Dataset, tracer: str = "buoyancy") -> xr.DataArr
 def _compute_dz(ds: xr.Dataset) -> xr.DataArray:
     """Compute the vertical metric dz/ds (per s-index step) at rho-points.
 
-    Uses the same centred two-cell stencil as the s-differences of u, v and the tracer,
-    (z_rho[k+1] - z_rho[k-1]) / 2, so that b_s / dz is exact for b linear in z.
+    Uses the same centred two-cell stencil as the s-differences of u, v and
+    the tracer, (z_rho[k+1] - z_rho[k-1]) / 2, so that b_s / dz is exact for b
+    linear in z.
+
+    Parameters
+    ----------
+    ds : xarray.Dataset
+        Dataset passed to :func:`compute_potential_vorticity`.
+
+    Returns
+    -------
+    xarray.DataArray
+        Vertical metric [m] at rho-points, NaN on the top and bottom levels.
     """
     z = compute_z_rho(ds)
     dz = diff_expand_nan(z, "s_rho", "s_w", ds["s_w"])
@@ -117,32 +203,35 @@ def compute_potential_vorticity(
 ) -> xr.DataArray:
     """Compute the hydrostatic Ertel potential vorticity at rho-points.
 
-    q = (f + zeta) b_z - v_z b_x + u_z b_y, where b is ``ds[tracer]``. Vertical velocity
-    contributions are neglected; curvilinear metric terms are included in zeta. See the
-    module docstring for details of the discretisation.
+    ``q = (f + zeta) b_z - v_z b_x + u_z b_y``, where b is ``ds[tracer]``.
+    Vertical velocity contributions are neglected; curvilinear metric terms are
+    included in zeta. See the module docstring for details of the
+    discretisation.
 
     Parameters
     ----------
-    ds: Dataset
-        Must contain ``u``, ``v``, the tracer, ``f``, ``pm``, ``pn`` and either ``z_rho``
-        or the variables needed by :func:`compute_z_rho` (``zeta``, ``h``, ``s_rho``,
-        ``Cs_r`` and the ``hc`` attribute), plus the ``s_w`` coordinate.
-    tracer: str, optional
-        Name of the buoyancy (or other tracer) variable. The default, "buoyancy",
-        matches the variable written by :func:`add_buoyancy`.
-    dz: DataArray, optional
-        Vertical metric at rho-points. If given it must use the same centred stencil as
-        the default, (z_rho[k+1] - z_rho[k-1]) / 2; passing the cell thickness Hz
-        instead introduces an O(ds^2) bias on stretched grids.
-    scaling: float, optional
-        Constant factor applied to the result (Default: 1.0).
+    ds : xarray.Dataset
+        ROMS output with ``u``, ``v``, the tracer, ``f``, ``pm``, ``pn``, the
+        ``s_w`` coordinate, and either ``z_rho`` or the variables needed by
+        :func:`~ucla_roms_post_processing.compute_z_rho` (``zeta``, ``h``,
+        ``s_rho``, ``Cs_r`` and the ``hc`` attribute).
+    tracer : str, default "buoyancy"
+        Name of the buoyancy (or other tracer) variable. The default matches
+        the variable written by :func:`~ucla_roms_post_processing.add_buoyancy`.
+    dz : xarray.DataArray, optional
+        Vertical metric at rho-points. If given it must use the same centred
+        stencil as the default, (z_rho[k+1] - z_rho[k-1]) / 2; passing the
+        cell thickness Hz instead introduces an O(ds^2) bias on stretched
+        grids.
+    scaling : float, default 1.0
+        Constant factor applied to the result.
 
     Returns
     -------
-    DataArray
+    xarray.DataArray
         Potential vorticity on (s_rho, eta_rho, xi_rho), in units of
-        [tracer] m-1 s-1 times ``scaling`` (s-3 for buoyancy). The top and bottom
-        s-levels and the outer ring of horizontal points are NaN.
+        [tracer] m-1 s-1 times ``scaling`` (s-3 for buoyancy). The top and
+        bottom s-levels and the outer ring of horizontal points are NaN.
     """
     if dz is None:
         dz = _compute_dz(ds)
@@ -171,9 +260,31 @@ def add_potential_vorticity(
     dz: xr.DataArray | None = None,
     scaling: float = 1.0,
 ) -> xr.Dataset:
-    """Return a new dataset with a ``potential_vorticity`` variable added.
+    """Add the hydrostatic Ertel potential vorticity.
 
-    See :func:`compute_potential_vorticity` for the parameters.
+    Parameters
+    ----------
+    ds : xarray.Dataset
+        ROMS output with the variables needed by
+        :func:`compute_potential_vorticity`.
+    tracer : str, default "buoyancy"
+        Name of the buoyancy (or other tracer) variable.
+    dz : xarray.DataArray, optional
+        Vertical metric at rho-points; see
+        :func:`compute_potential_vorticity`.
+    scaling : float, default 1.0
+        Constant factor applied to the result.
+
+    Returns
+    -------
+    xarray.Dataset
+        A new dataset with a ``potential_vorticity`` variable, with ``units``,
+        ``long_name``, ``tracer`` and ``scaling`` attributes. The input is not
+        modified.
+
+    See Also
+    --------
+    compute_potential_vorticity : The calculation used.
     """
     pv = compute_potential_vorticity(
         ds,
