@@ -19,6 +19,110 @@ def test_roms_check_value():
     np.testing.assert_allclose(rho, CHECK_RHO, rtol=1e-12)
 
 
+def _reference_density(temp, salt, z):
+    """ROMS rho_eos.F written term by term, as the package did before Horner form."""
+    A00, A01, A02, A03, A04 = 19092.56, 209.8925, -3.041638, -1.852732e-3, -1.361629e-5
+    B00, B01, B02, B03 = 104.4077, -6.500517, 0.1553190, 2.326469e-4
+    D00, D01, D02 = -5.587545, 0.7390729, -1.909078e-2
+    E00, E01, E02, E03 = 4.721788e-1, 1.028859e-2, -2.512549e-4, -5.939910e-7
+    F00, F01, F02 = -1.571896e-2, -2.598241e-4, 7.267926e-6
+    G00, G01, G02, G03 = 2.042967e-3, 1.045941e-5, -5.782165e-10, 1.296821e-7
+    H00, H01, H02 = -2.595994e-7, -1.248266e-9, -3.508914e-9
+    Q00, Q01, Q02, Q03 = 999.842594, 6.793952e-2, -9.095290e-3, 1.001685e-4
+    Q04, Q05 = -1.120083e-6, 6.536332e-9
+    U00, U01, U02, U03, U04 = 0.824493, -4.08990e-3, 7.64380e-5, -8.24670e-7, 5.38750e-9
+    V00, V01, V02 = -5.72466e-3, 1.02270e-4, -1.65460e-6
+    W00 = 4.8314e-4
+    T, S, sqrtS = temp, salt, np.sqrt(salt)
+    den1 = (
+        Q00 + Q01 * T + Q02 * T**2 + Q03 * T**3 + Q04 * T**4 + Q05 * T**5
+        + U00 * S + U01 * S * T + U02 * S * T**2 + U03 * S * T**3 + U04 * S * T**4
+        + V00 * S * sqrtS + V01 * S * sqrtS * T + V02 * S * sqrtS * T**2
+        + W00 * S**2
+    )  # fmt: skip
+    K0 = (
+        A00 + A01 * T + A02 * T**2 + A03 * T**3 + A04 * T**4
+        + B00 * S + B01 * S * T + B02 * S * T**2 + B03 * S * T**3
+        + D00 * S * sqrtS + D01 * S * sqrtS * T + D02 * S * sqrtS * T**2
+    )  # fmt: skip
+    K1 = (
+        E00 + E01 * T + E02 * T**2 + E03 * T**3
+        + F00 * S + F01 * S * T + F02 * S * T**2
+        + G00 * S * sqrtS
+    )  # fmt: skip
+    K2 = G01 + G02 * T + G03 * T**2 + H00 * S + H01 * S * T + H02 * S * T**2
+    bulk = K0 - K1 * z + K2 * z**2
+    return (den1 * bulk) / (bulk + 0.1 * z)
+
+
+def oceanic_range():
+    """Temperature, salinity and height covering (and exceeding) the ocean."""
+    temp, salt, z = np.meshgrid(
+        np.linspace(-2.0, 40.0, 43),
+        np.linspace(0.0, 42.0, 43),
+        np.linspace(-6000.0, 0.0, 25),
+        indexing="ij",
+    )
+    return temp, salt, z
+
+
+def test_matches_term_by_term_formula():
+    temp, salt, z = oceanic_range()
+    np.testing.assert_allclose(
+        urpp.compute_density(temp, salt, z),
+        _reference_density(temp, salt, z),
+        rtol=1e-13,
+    )
+
+
+def test_surface_shortcut_matches_general_formula():
+    """zref = 0 skips the bulk modulus, which cancels exactly."""
+    temp, salt, _ = oceanic_range()
+    np.testing.assert_allclose(
+        urpp.compute_density(temp, salt),
+        urpp.compute_density(temp, salt, np.zeros_like(temp)),
+        rtol=1e-14,
+    )
+    np.testing.assert_allclose(
+        urpp.compute_density(temp, salt),
+        _reference_density(temp, salt, 0.0),
+        rtol=1e-13,
+    )
+
+
+def test_broadcasts_inputs():
+    temp, salt, z = oceanic_range()
+    expected = _reference_density(temp, salt, z)
+    # a column of heights, and a salinity constant in temperature
+    np.testing.assert_allclose(
+        urpp.compute_density(temp, salt[:1], z[0, 0]),
+        _reference_density(temp, salt[:1], z[0, 0]),
+        rtol=1e-13,
+    )
+    # non-contiguous input
+    np.testing.assert_allclose(
+        urpp.compute_density(temp[::2], salt[::2], z[::2]), expected[::2], rtol=1e-13
+    )
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_floating_dtype_is_kept(dtype):
+    temp, salt = np.array([2.0, 15.0], dtype), np.array([34.5, 35.5], dtype)
+    assert urpp.compute_density(temp, salt).dtype == dtype
+    assert urpp.compute_density(temp, salt, dtype(-100.0)).dtype == dtype
+    assert urpp.compute_buoyancy(temp, salt).dtype == dtype
+
+
+def test_integer_input_gives_float():
+    rho = urpp.compute_density(
+        np.array([10, 20]), np.array([35, 35]), np.array([0, -1000])
+    )
+    assert rho.dtype == np.float64
+    np.testing.assert_allclose(
+        rho, _reference_density(np.array([10.0, 20.0]), 35.0, np.array([0.0, -1000.0]))
+    )
+
+
 def test_physical_trends():
     """Density rises with salinity and with depth, and falls with warming."""
     rho = urpp.compute_density
@@ -149,3 +253,17 @@ def test_dask_chunked_matches_eager():
     chunked = urpp.add_insitu_density(ds.chunk({"s_rho": 2})).insitu_density
     assert chunked.chunks is not None
     xr.testing.assert_allclose(chunked.compute(), eager)
+
+
+@pytest.mark.parametrize("z", ["array", "column", 0.0, -500.0])
+def test_dask_keeps_chunks_and_matches_eager(z):
+    pytest.importorskip("dask")
+    temp, salt, height = (
+        xr.DataArray(x, dims=("time", "s_rho", "xi_rho")) for x in oceanic_range()
+    )
+    z = {"array": height, "column": height.isel(time=0, xi_rho=0)}.get(z, z)
+    eager = urpp.compute_density(temp, salt, z)
+    chunks = {"time": 10, "s_rho": 20, "xi_rho": 5}
+    lazy = urpp.compute_density(temp.chunk(chunks), salt.chunk(chunks), z)
+    assert lazy.chunks == temp.chunk(chunks).chunks
+    xr.testing.assert_allclose(lazy.compute(), eager, rtol=1e-14)
