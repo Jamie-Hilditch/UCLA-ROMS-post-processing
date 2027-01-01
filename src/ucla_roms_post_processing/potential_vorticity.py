@@ -297,10 +297,11 @@ def add_potential_vorticity(
         dz=dz,
         scaling=scaling,
     )
-    pv = pv.assign_attrs(
-        long_name="Hydrostatic Ertel potential vorticity",
-        units=f"({ds[tracer].attrs.get('units', tracer)}) m-1 s-1",
-        tracer=tracer,
-        scaling=scaling,
-    )
+    # replace, not merge: arithmetic can carry over the inputs' attributes
+    pv.attrs = {
+        "long_name": "Hydrostatic Ertel potential vorticity",
+        "units": f"({ds[tracer].attrs.get('units', tracer)}) m-1 s-1",
+        "tracer": tracer,
+        "scaling": scaling,
+    }
     return ds.assign(potential_vorticity=pv)

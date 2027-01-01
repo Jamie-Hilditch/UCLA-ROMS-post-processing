@@ -248,21 +248,13 @@ def add_insitu_density(ds: xr.Dataset) -> xr.Dataset:
     --------
     compute_density : The equation of state used.
     """
-    z = compute_z_rho(ds)
-    density = xr.apply_ufunc(
-        compute_density,
-        to_roms_order(ds["temp"]),
-        to_roms_order(ds["salt"]),
-        z,
-        input_core_dims=[[], [], []],
-        output_core_dims=[[]],
-        dask="allowed",
-    )
-    density = density.assign_attrs(
-        standard_name="sea_water_density",
-        long_name="In-situ seawater density",
-        units="kg m-3",
-    )
+    density = compute_density(ds["temp"], ds["salt"], compute_z_rho(ds))
+    # replace, not merge: arithmetic can carry over the inputs' attributes
+    density.attrs = {
+        "standard_name": "sea_water_density",
+        "long_name": "In-situ seawater density",
+        "units": "kg m-3",
+    }
     return ds.assign(insitu_density=density)
 
 
@@ -281,30 +273,27 @@ def add_potential_density(ds: xr.Dataset, zref: float = 0.0) -> xr.Dataset:
     -------
     xarray.Dataset
         A new dataset with a ``potential_density`` variable [kg m-3]. The
-        input is not modified.
+        input is not modified. Its ``zref`` attribute records the reference
+        height; for ``zref = 0`` it also has the CF standard name
+        ``sea_water_sigma_theta``.
 
     See Also
     --------
     compute_potential_density : The calculation used.
     """
-    sigma = xr.apply_ufunc(
-        compute_potential_density,
-        to_roms_order(ds["temp"]),
-        to_roms_order(ds["salt"]),
-        input_core_dims=[[], []],
-        output_core_dims=[[]],
-        dask="allowed",
-        kwargs={"zref": zref},
-    )
+    sigma = compute_potential_density(ds["temp"], ds["salt"], zref=zref)
     attrs = {
         "long_name": "Potential density anomaly",
         "units": "kg m-3",
+        "zref": zref,
     }
     if zref == 0.0:
         attrs["standard_name"] = "sea_water_sigma_theta"
     else:
         attrs["comment"] = f"Potential density anomaly referenced to zref={zref} m"
-    return ds.assign(potential_density=sigma.assign_attrs(attrs))
+    # replace, not merge: arithmetic can carry over the inputs' attributes
+    sigma.attrs = attrs
+    return ds.assign(potential_density=sigma)
 
 
 def add_buoyancy(
@@ -326,7 +315,8 @@ def add_buoyancy(
     Returns
     -------
     xarray.Dataset
-        A new dataset with a ``buoyancy`` variable [m s-2]. The input is not
+        A new dataset with a ``buoyancy`` variable [m s-2], with ``zref`` and
+        ``rho0`` attributes recording the values used. The input is not
         modified.
 
     See Also
@@ -335,18 +325,13 @@ def add_buoyancy(
     """
     if rho0 is None:
         rho0 = ds.attrs.get("rho0", DEFAULT_RHO0)
-    buoyancy = xr.apply_ufunc(
-        compute_buoyancy,
-        to_roms_order(ds["temp"]),
-        to_roms_order(ds["salt"]),
-        input_core_dims=[[], []],
-        output_core_dims=[[]],
-        dask="allowed",
-        kwargs={"zref": zref, "rho0": rho0},
-    )
-    buoyancy = buoyancy.assign_attrs(
-        standard_name="specific_buoyancy",
-        long_name="Seawater buoyancy",
-        units="m s-2",
-    )
+    buoyancy = compute_buoyancy(ds["temp"], ds["salt"], zref=zref, rho0=rho0)
+    # replace, not merge: arithmetic can carry over the inputs' attributes
+    # CF has no standard name for buoyancy.
+    buoyancy.attrs = {
+        "long_name": "Seawater buoyancy",
+        "units": "m s-2",
+        "zref": zref,
+        "rho0": rho0,
+    }
     return ds.assign(buoyancy=buoyancy)

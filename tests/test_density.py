@@ -105,10 +105,12 @@ def test_add_potential_density_attrs_depend_on_zref():
     surface = urpp.add_potential_density(ds).potential_density
     assert surface.attrs["standard_name"] == "sea_water_sigma_theta"
     assert surface.attrs["units"] == "kg m-3"
+    assert surface.attrs["zref"] == 0.0
 
     deep = urpp.add_potential_density(ds, zref=-2000.0).potential_density
     assert "standard_name" not in deep.attrs
     assert "zref=-2000.0" in deep.attrs["comment"]
+    assert deep.attrs["zref"] == -2000.0
     np.testing.assert_allclose(
         deep, urpp.compute_potential_density(ds.temp, ds.salt, zref=-2000.0)
     )
@@ -121,12 +123,17 @@ def test_add_buoyancy_rho0_resolution():
     default = urpp.add_buoyancy(ds).buoyancy
     np.testing.assert_allclose(default, -G * sigma / DEFAULT_RHO0, rtol=1e-14)
     assert default.attrs["units"] == "m s-2"
+    # CF has no standard name for buoyancy
+    assert "standard_name" not in default.attrs
+    assert default.attrs["rho0"] == DEFAULT_RHO0 and default.attrs["zref"] == 0.0
 
     from_attrs = urpp.add_buoyancy(ds.assign_attrs(rho0=1000.0)).buoyancy
     np.testing.assert_allclose(from_attrs, -G * sigma / 1000.0, rtol=1e-14)
+    assert from_attrs.attrs["rho0"] == 1000.0
 
     explicit = urpp.add_buoyancy(ds.assign_attrs(rho0=1000.0), rho0=1030.0).buoyancy
     np.testing.assert_allclose(explicit, -G * sigma / 1030.0, rtol=1e-14)
+    assert explicit.attrs["rho0"] == 1030.0
 
 
 def test_stable_column_has_increasing_density_with_depth():
