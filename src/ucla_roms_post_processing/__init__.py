@@ -14,6 +14,7 @@ from .grid import (
     add_z_coordinates,
     compute_z_rho,
     compute_z_w,
+    get_vtransform,
 )
 from .potential_vorticity import add_potential_vorticity, compute_potential_vorticity
 from .time import add_time_coordinate, make_ocean_time_dim
@@ -33,5 +34,6 @@ __all__ = [
     "compute_potential_vorticity",
     "compute_z_rho",
     "compute_z_w",
+    "get_vtransform",
     "make_ocean_time_dim",
 ]
