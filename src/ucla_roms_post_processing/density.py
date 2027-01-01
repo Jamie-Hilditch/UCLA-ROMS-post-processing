@@ -34,6 +34,43 @@ def _roms_order(x):
     return to_roms_order(x) if isinstance(x, xr.DataArray) else x
 
 
+# Coefficients of ROMS rho_eos.F, lowest power of temperature first: _Q holds
+# Q00..Q05, _U holds U00..U04, and so on.
+_Q = (+999.842594, +6.793952e-2, -9.095290e-3, +1.001685e-4, -1.120083e-6, +6.536332e-9)
+_U = (+0.824493e0, -4.08990e-3, +7.64380e-5, -8.24670e-7, +5.38750e-9)
+_V = (-5.72466e-3, +1.02270e-4, -1.65460e-6)
+_W00 = +4.8314e-4
+_A = (+19092.56, +209.8925, -3.041638, -1.852732e-3, -1.361629e-5)
+_B = (+104.4077, -6.500517, +0.1553190, +2.326469e-4)
+_D = (-5.587545, +0.7390729, -1.909078e-2)
+_E = (+4.721788e-1, +1.028859e-2, -2.512549e-4, -5.939910e-7)
+_F = (-1.571896e-2, -2.598241e-4, +7.267926e-6)
+_G00 = +2.042967e-3
+_G = (+1.045941e-5, -5.782165e-10, +1.296821e-7)  # G01, G02, G03
+_H = (-2.595994e-7, -1.248266e-9, -3.508914e-9)
+
+
+def _horner(x, coeffs):
+    """Evaluate a polynomial in nested (Horner) form.
+
+    Parameters
+    ----------
+    x : numpy.ndarray or float
+        Argument.
+    coeffs : tuple of float
+        Coefficients, lowest power first.
+
+    Returns
+    -------
+    numpy.ndarray or float
+        ``sum(c * x**i for i, c in enumerate(coeffs))``.
+    """
+    result = coeffs[-1] * x + coeffs[-2]
+    for c in coeffs[-3::-1]:
+        result = result * x + c
+    return result
+
+
 def compute_density(
     temp: ArrayLike,
     salt: ArrayLike,
@@ -62,102 +99,26 @@ def compute_density(
     -----
     Equation of state from ROMS ``rho_eos.F``. Check value: T = 3 degC,
     S = 35.5 PSU, z = -5000 m gives 1050.3639165364 kg m-3.
-    """
-    A00 = +19092.56
-    A01 = +209.8925
-    A02 = -3.041638
-    A03 = -1.852732e-3
-    A04 = -1.361629e-5
-    B00 = +104.4077
-    B01 = -6.500517
-    B02 = +0.1553190
-    B03 = +2.326469e-4
-    D00 = -5.587545
-    D01 = +0.7390729
-    D02 = -1.909078e-2
-    E00 = +4.721788e-1
-    E01 = +1.028859e-2
-    E02 = -2.512549e-4
-    E03 = -5.939910e-7
-    F00 = -1.571896e-2
-    F01 = -2.598241e-4
-    F02 = +7.267926e-6
-    G00 = +2.042967e-3
-    G01 = +1.045941e-5
-    G02 = -5.782165e-10
-    G03 = +1.296821e-7
-    H00 = -2.595994e-7
-    H01 = -1.248266e-9
-    H02 = -3.508914e-9
-    Q00 = +999.842594
-    Q01 = +6.793952e-2
-    Q02 = -9.095290e-3
-    Q03 = +1.001685e-4
-    Q04 = -1.120083e-6
-    Q05 = +6.536332e-9
-    U00 = +0.824493e0
-    U01 = -4.08990e-3
-    U02 = +7.64380e-5
-    U03 = -8.24670e-7
-    U04 = +5.38750e-9
-    V00 = -5.72466e-3
-    V01 = +1.02270e-4
-    V02 = -1.65460e-6
-    W00 = +4.8314e-4
 
+    The polynomials are evaluated in nested (Horner) form. At z = 0 the
+    secant bulk modulus cancels, so for a scalar ``z == 0`` only the
+    one-atmosphere density is computed.
+    """
     temp, salt, z = _roms_order(temp), _roms_order(salt), _roms_order(z)
-    sqrtS = np.sqrt(salt)
-    den1 = (
-        Q00
-        + Q01 * temp
-        + Q02 * temp**2
-        + Q03 * temp**3
-        + Q04 * temp**4
-        + Q05 * temp**5
-        + U00 * salt
-        + U01 * salt * temp
-        + U02 * salt * temp**2
-        + U03 * salt * temp**3
-        + U04 * salt * temp**4
-        + V00 * salt * sqrtS
-        + V01 * salt * sqrtS * temp
-        + V02 * salt * sqrtS * temp**2
-        + W00 * salt**2
+    sqrt_salt = np.sqrt(salt)
+    # one-atmosphere density
+    den1 = _horner(temp, _Q) + salt * (
+        _horner(temp, _U) + sqrt_salt * _horner(temp, _V) + _W00 * salt
     )
-    K0 = (
-        A00
-        + A01 * temp
-        + A02 * temp**2
-        + A03 * temp**3
-        + A04 * temp**4
-        + B00 * salt
-        + B01 * salt * temp
-        + B02 * salt * temp**2
-        + B03 * salt * temp**3
-        + D00 * salt * sqrtS
-        + D01 * salt * sqrtS * temp
-        + D02 * salt * sqrtS * temp**2
-    )
-    K1 = (
-        E00
-        + E01 * temp
-        + E02 * temp**2
-        + E03 * temp**3
-        + F00 * salt
-        + F01 * salt * temp
-        + F02 * salt * temp**2
-        + G00 * salt * sqrtS
-    )
-    K2 = (
-        G01
-        + G02 * temp
-        + G03 * temp**2
-        + H00 * salt
-        + H01 * salt * temp
-        + H02 * salt * temp**2
-    )
-    bulk = K0 - K1 * z + K2 * z**2
-    return (den1 * bulk) / (bulk + 0.1 * z)
+    if np.ndim(z) == 0 and z == 0:
+        # the secant bulk modulus cancels: den1 * K / (K + 0)
+        return den1
+    # secant bulk modulus K = K0 - K1 z + K2 z^2
+    K0 = _horner(temp, _A) + salt * (_horner(temp, _B) + sqrt_salt * _horner(temp, _D))
+    K1 = _horner(temp, _E) + salt * (_horner(temp, _F) + _G00 * sqrt_salt)
+    K2 = _horner(temp, _G) + salt * _horner(temp, _H)
+    bulk = K0 + z * (K2 * z - K1)
+    return den1 * bulk / (bulk + 0.1 * z)
 
 
 def compute_potential_density(
