@@ -1,29 +1,70 @@
-"""Compute the potential vorticity from the velocity and density fields."""
+"""Compute the potential vorticity from the velocity and density fields.
+
+The hydrostatic Ertel potential vorticity (vertical velocity terms neglected),
+
+    q = (f + zeta) b_z - v_z b_x + u_z b_y,
+
+is evaluated directly in ROMS's terrain-following, orthogonal curvilinear coordinates
+(xi, eta, s). Using the Jacobian identity
+
+    v_x b_z - v_z b_x = [v_xi b_s - v_s b_xi]_eta / z_s   (and similarly for u),
+
+all horizontal derivatives are taken along s-surfaces and every term is divided once by
+the vertical metric z_s, so no explicit slope corrections are needed.
+
+Throughout this module "pi" denotes the s-index (vertical computational) direction, so
+e.g. ``_compute_dv_dpi`` is the difference of v between adjacent s-levels.
+
+Discretisation
+--------------
+* Vertical derivatives use a centred two-cell stencil on rho levels: a quantity is
+  differenced out to w-levels and averaged back, i.e. (q[k+1] - q[k-1]) / 2. The vertical
+  metric ``dz`` is computed with the *same* stencil applied to z_rho, so fields that are
+  linear in z are differentiated exactly on any stretched grid. Note this differs from
+  ROMS's own N^2 (``bvf``), which uses compact one-cell differences at w-points, and that
+  the centred stencil cannot see level-to-level (2 dz) oscillations.
+* The relative vorticity includes the curvilinear metric terms,
+  zeta = mn [d(v/n)/dxi - d(u/m)/deta], computed in circulation form at psi-points using
+  the ROMS staggered metrics (dn_v = 2/(pn_j + pn_{j-1}), dm_u = 2/(pm_i + pm_{i-1}) and
+  4-point averages of pm, pn at psi-points) and then averaged to rho-points.
+* Points where a stencil runs off the domain (the top and bottom s-levels and the outer
+  ring of horizontal points) are NaN.
+"""
 
 import xarray as xr
 
-from .grid import compute_z_w
+from .grid import compute_z_rho
 from .stencils import diff_expand_nan, diff_reduce, interp_expand_nan, interp_reduce
 
 
-def _compute_dv_dxi(ds: xr.Dataset) -> xr.DataArray:
-    """Compute the derivative of v with respect to xi."""
-    dv_dxi = diff_reduce(ds.v, "xi_rho", "xi_u")
-    dv_dxi = interp_expand_nan(dv_dxi, "xi_u", "xi_rho")
-    dv_dxi = interp_expand_nan(dv_dxi, "eta_v", "eta_rho")
-    return dv_dxi
+def _compute_relative_vorticity(ds: xr.Dataset) -> xr.DataArray:
+    """Compute the relative vorticity at rho-points, including curvilinear metric terms.
 
+    zeta = pm * pn * [d(v / pn)/dxi - d(u / pm)/deta], evaluated in circulation form at
+    psi-points (circulation around a psi-cell divided by its area) and averaged to rho.
+    On a uniform grid this reduces exactly to pm * dv/dxi - pn * du/deta.
+    """
+    dn_v = 1 / interp_reduce(ds["pn"], "eta_rho", "eta_v")
+    dm_u = 1 / interp_reduce(ds["pm"], "xi_rho", "xi_u")
 
-def _compute_du_deta(ds: xr.Dataset) -> xr.DataArray:
-    """Compute the derivative of u with respect to eta."""
-    du_deta = diff_reduce(ds.u, "eta_rho", "eta_v")
-    du_deta = interp_expand_nan(du_deta, "eta_v", "eta_rho")
-    du_deta = interp_expand_nan(du_deta, "xi_u", "xi_rho")
-    return du_deta
+    circulation = diff_reduce(ds["v"] * dn_v, "xi_rho", "xi_u") - diff_reduce(
+        ds["u"] * dm_u, "eta_rho", "eta_v"
+    )
+
+    pm_psi = interp_reduce(
+        interp_reduce(ds["pm"], "xi_rho", "xi_u"), "eta_rho", "eta_v"
+    )
+    pn_psi = interp_reduce(
+        interp_reduce(ds["pn"], "xi_rho", "xi_u"), "eta_rho", "eta_v"
+    )
+    zeta = pm_psi * pn_psi * circulation
+
+    zeta = interp_expand_nan(zeta, "xi_u", "xi_rho")
+    return interp_expand_nan(zeta, "eta_v", "eta_rho")
 
 
 def _compute_dv_dpi(ds: xr.Dataset) -> xr.DataArray:
-    """Compute the derivative of v with respect to pi."""
+    """Compute the s-index difference of v at rho-points."""
     dv_dpi = diff_expand_nan(ds.v, "s_rho", "s_w", ds["s_w"])
     dv_dpi = interp_reduce(dv_dpi, "s_w", "s_rho", ds["s_rho"])
     dv_dpi = interp_expand_nan(dv_dpi, "eta_v", "eta_rho")
@@ -31,83 +72,121 @@ def _compute_dv_dpi(ds: xr.Dataset) -> xr.DataArray:
 
 
 def _compute_du_dpi(ds: xr.Dataset) -> xr.DataArray:
-    """Compute the derivative of u with respect to pi."""
+    """Compute the s-index difference of u at rho-points."""
     du_dpi = diff_expand_nan(ds.u, "s_rho", "s_w", ds["s_w"])
     du_dpi = interp_reduce(du_dpi, "s_w", "s_rho", ds["s_rho"])
     du_dpi = interp_expand_nan(du_dpi, "xi_u", "xi_rho")
     return du_dpi
 
 
-def _compute_dtracer_dxi(ds: xr.Dataset, tracer: str = "b") -> xr.DataArray:
-    """Compute the derivative of a tracer with respect to xi."""
+def _compute_dtracer_dxi(ds: xr.Dataset, tracer: str = "buoyancy") -> xr.DataArray:
+    """Compute the xi-index difference of a tracer at rho-points."""
     dtracer_dxi = diff_reduce(ds[tracer], "xi_rho", "xi_u")
     return interp_expand_nan(dtracer_dxi, "xi_u", "xi_rho")
 
 
-def _compute_dtracer_deta(ds: xr.Dataset, tracer: str = "b") -> xr.DataArray:
-    """Compute the derivative of a tracer with respect to eta."""
+def _compute_dtracer_deta(ds: xr.Dataset, tracer: str = "buoyancy") -> xr.DataArray:
+    """Compute the eta-index difference of a tracer at rho-points."""
     dtracer_deta = diff_reduce(ds[tracer], "eta_rho", "eta_v")
     return interp_expand_nan(dtracer_deta, "eta_v", "eta_rho")
 
 
-def _compute_dtracer_dpi(ds: xr.Dataset, tracer: str = "b") -> xr.DataArray:
-    """Compute the derivative of a tracer with respect to pi."""
+def _compute_dtracer_dpi(ds: xr.Dataset, tracer: str = "buoyancy") -> xr.DataArray:
+    """Compute the s-index difference of a tracer at rho-points."""
     dtracer_dpi = diff_expand_nan(ds[tracer], "s_rho", "s_w", ds["s_w"])
     return interp_reduce(dtracer_dpi, "s_w", "s_rho", ds["s_rho"])
 
 
 def _compute_dz(ds: xr.Dataset) -> xr.DataArray:
-    """Compute the vertical grid spacing."""
-    z = compute_z_w(ds)
-    return diff_reduce(z, "s_w", "s_rho", ds["s_rho"])
+    """Compute the vertical metric dz/ds (per s-index step) at rho-points.
+
+    Uses the same centred two-cell stencil as the s-differences of u, v and the tracer,
+    (z_rho[k+1] - z_rho[k-1]) / 2, so that b_s / dz is exact for b linear in z.
+    """
+    z = compute_z_rho(ds)
+    dz = diff_expand_nan(z, "s_rho", "s_w", ds["s_w"])
+    return interp_reduce(dz, "s_w", "s_rho", ds["s_rho"])
 
 
 def compute_potential_vorticity(
     ds: xr.Dataset,
     *,
-    tracer: str = "b",
+    tracer: str = "buoyancy",
     dz: xr.DataArray | None = None,
     scaling: float = 1.0,
 ) -> xr.DataArray:
-    """Compute the potential vorticity."""
+    """Compute the hydrostatic Ertel potential vorticity at rho-points.
+
+    q = (f + zeta) b_z - v_z b_x + u_z b_y, where b is ``ds[tracer]``. Vertical velocity
+    contributions are neglected; curvilinear metric terms are included in zeta. See the
+    module docstring for details of the discretisation.
+
+    Parameters
+    ----------
+    ds: Dataset
+        Must contain ``u``, ``v``, the tracer, ``f``, ``pm``, ``pn`` and either ``z_rho``
+        or the variables needed by :func:`compute_z_rho` (``zeta``, ``h``, ``s_rho``,
+        ``Cs_r`` and the ``hc`` attribute), plus the ``s_w`` coordinate.
+    tracer: str, optional
+        Name of the buoyancy (or other tracer) variable. The default, "buoyancy",
+        matches the variable written by :func:`add_buoyancy`.
+    dz: DataArray, optional
+        Vertical metric at rho-points. If given it must use the same centred stencil as
+        the default, (z_rho[k+1] - z_rho[k-1]) / 2; passing the cell thickness Hz
+        instead introduces an O(ds^2) bias on stretched grids.
+    scaling: float, optional
+        Constant factor applied to the result (Default: 1.0).
+
+    Returns
+    -------
+    DataArray
+        Potential vorticity on (s_rho, eta_rho, xi_rho), in units of
+        [tracer] m-1 s-1 times ``scaling`` (s-3 for buoyancy). The top and bottom
+        s-levels and the outer ring of horizontal points are NaN.
+    """
     if dz is None:
         dz = _compute_dz(ds)
 
-    # Start by constructing the vertical vorticity contribution
+    # vertical vorticity contribution: (f + zeta) * b_s
     dtracer_dpi = _compute_dtracer_dpi(ds, tracer)
-    pv = ds["f"] * dtracer_dpi
+    pv = (ds["f"] + _compute_relative_vorticity(ds)) * dtracer_dpi
 
-    dv_dxi = _compute_dv_dxi(ds)
-    pv += ds["pm"] * dv_dxi * dtracer_dpi
-
-    du_deta = _compute_du_deta(ds)
-    pv -= ds["pn"] * du_deta * dtracer_dpi
-
-    # then add the baroclinic term from zonal shear and meridional tracer gradient
+    # add the baroclinic term from zonal shear and meridional tracer gradient
     du_dpi = _compute_du_dpi(ds)
     dtracer_deta = _compute_dtracer_deta(ds, tracer)
     pv += ds["pn"] * du_dpi * dtracer_deta
 
-    # finally subtract the baroclinic term from meridional shear and zonal tracer gradient
+    # subtract the baroclinic term from meridional shear and zonal tracer gradient
     dv_dpi = _compute_dv_dpi(ds)
     dtracer_dxi = _compute_dtracer_dxi(ds, tracer)
     pv -= ds["pm"] * dv_dpi * dtracer_dxi
 
-    # divide by vertical grid spacing to get potential vorticity
+    # divide by the vertical metric to convert s-differences to z-derivatives
     return scaling * pv / dz
 
 
 def add_potential_vorticity(
     ds: xr.Dataset,
-    tracer: str = "b",
+    tracer: str = "buoyancy",
     dz: xr.DataArray | None = None,
     scaling: float = 1.0,
 ) -> xr.Dataset:
-    """Add potential vorticity variable to the dataset."""
+    """Add a ``potential_vorticity`` variable to the dataset.
+
+    See :func:`compute_potential_vorticity` for the parameters.
+    """
     ds["potential_vorticity"] = compute_potential_vorticity(
         ds,
         tracer=tracer,
         dz=dz,
         scaling=scaling,
+    )
+    ds["potential_vorticity"].attrs.update(
+        {
+            "long_name": "Hydrostatic Ertel potential vorticity",
+            "units": f"({ds[tracer].attrs.get('units', tracer)}) m-1 s-1",
+            "tracer": tracer,
+            "scaling": scaling,
+        }
     )
     return ds
