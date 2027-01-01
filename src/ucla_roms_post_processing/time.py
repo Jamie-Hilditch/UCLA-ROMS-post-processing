@@ -10,10 +10,9 @@ def make_ocean_time_dim(ds: xr.Dataset) -> xr.Dataset:
 
 
 def add_time_coordinate(ds: xr.Dataset, origin: np.datetime64) -> xr.Dataset:
-    """Add time coordinate to the dataset."""
+    """Return a new dataset with a datetime ``time`` coordinate on ``ocean_time``."""
     nanoseconds = ds["ocean_time"].values * 1e9
     time_since_origin = nanoseconds.astype("int64").astype("timedelta64[ns]")
     time = origin + time_since_origin
     time = xr.DataArray(data=time, dims="ocean_time")
-    ds = ds.assign_coords(time=time)
-    return ds
+    return ds.assign_coords(time=time)
