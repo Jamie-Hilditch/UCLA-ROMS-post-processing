@@ -1,6 +1,8 @@
-"""Compute density, potential density and buoyancy from T and S.
+"""Density, potential density and buoyancy from temperature and salinity.
 
-This code is based on the implementation in xroms https://github.com/xoceanmodel/xroms/blob/main/xroms/roms_seawater.py
+Uses the ROMS nonlinear equation of state (``rho_eos.F``). Based on the
+implementation in xroms,
+https://github.com/xoceanmodel/xroms/blob/main/xroms/roms_seawater.py.
 """
 
 import numpy as np
@@ -10,35 +12,39 @@ import xarray as xr
 from .grid import compute_z_rho
 
 DEFAULT_RHO0 = 1025.0
+"""Default Boussinesq reference density [kg m-3]."""
+
+ArrayLike = npt.NDArray[np.floating] | xr.DataArray
 
 
 def compute_density(
-    temp: npt.NDArray[float] | xr.DataArray,
-    salt: npt.NDArray[float] | xr.DataArray,
-    z: npt.NDArray[float] | xr.DataArray | float = 0.0,
-) -> xr.DataArray:
-    """Calculate in-situ density [kg/m^3] as in ROMS.
+    temp: ArrayLike,
+    salt: ArrayLike,
+    z: ArrayLike | float = 0.0,
+) -> ArrayLike:
+    """Compute in-situ density with the ROMS equation of state.
 
     Parameters
     ----------
-    temp: DataArray, ndarray
-        Temperature [Celsius]
-    salt: DataArray, ndarray
-        Salinity [PSU]
-    z: DataArray, ndarray, int, float, optional
-        Vertical coordinate array or reference value [m] (Default: 0.0).
+    temp : xarray.DataArray or numpy.ndarray
+        Potential temperature [degC].
+    salt : xarray.DataArray or numpy.ndarray
+        Salinity [PSU].
+    z : xarray.DataArray, numpy.ndarray or float, default 0.0
+        Height z [m], positive upwards from the resting sea level z = 0 (so
+        typically negative in the water column). Used as a proxy for
+        pressure.
 
     Returns
     -------
-    DataArray, ndarray
-        In-situ density [kg/m^3].
+    xarray.DataArray or numpy.ndarray
+        In-situ density [kg m-3], of the same type as the inputs.
 
     Notes
     -----
-    Equation of state based on ROMS Nonlinear/rho_eos.F
-
+    Equation of state from ROMS ``rho_eos.F``. Check value: T = 3 degC,
+    S = 35.5 PSU, z = -5000 m gives 1050.3639165364 kg m-3.
     """
-
     A00 = +19092.56
     A01 = +209.8925
     A02 = -3.041638
@@ -136,74 +142,93 @@ def compute_density(
 
 
 def compute_potential_density(
-    temp: npt.NDArray[float] | xr.DataArray,
-    salt: npt.NDArray[float] | xr.DataArray,
+    temp: ArrayLike,
+    salt: ArrayLike,
     *,
     zref: float = 0.0,
-) -> xr.DataArray:
-    """Calculate the potential density anomaly [kg/m^3].
+) -> ArrayLike:
+    """Compute the potential density anomaly.
 
-    Compute potential density at reference level ``zref`` and subtract 1000 kg/m^3
-    to get the potential density anomaly.
+    The density evaluated at reference height ``zref`` minus 1000 kg m-3.
 
     Parameters
     ----------
-    temp: DataArray, ndarray
-        Temperature [Celsius]
-    salt: DataArray, ndarray
-        Salinity [PSU]
-    zref: float, optional
-        Vertical coordinate reference value [m] (Default: 0.0).
+    temp : xarray.DataArray or numpy.ndarray
+        Potential temperature [degC].
+    salt : xarray.DataArray or numpy.ndarray
+        Salinity [PSU].
+    zref : float, default 0.0
+        Reference height z [m], positive upwards from the resting sea level
+        z = 0.
 
     Returns
     -------
-    DataArray, ndarray
-        Potential density anomaly [kg/m^3].
+    xarray.DataArray or numpy.ndarray
+        Potential density anomaly [kg m-3], of the same type as the inputs.
 
-    Notes
-    -----
-    Equation of state based on ROMS Nonlinear/rho_eos.F
-
+    See Also
+    --------
+    compute_density : The equation of state used.
     """
     return compute_density(temp, salt, zref) - 1000.0
 
 
 def compute_buoyancy(
-    temp: npt.NDArray[float] | xr.DataArray,
-    salt: npt.NDArray[float] | xr.DataArray,
+    temp: ArrayLike,
+    salt: ArrayLike,
     *,
     zref: float = 0.0,
     rho0: float = DEFAULT_RHO0,
-) -> xr.DataArray:
-    """Calculate buoyancy [m/s^2] from potential density anomaly.
+) -> ArrayLike:
+    """Compute buoyancy from the potential density anomaly.
+
+    ``b = -g * sigma / rho0`` with g = 9.81 m s-2, where ``sigma`` is the
+    potential density anomaly referenced to ``zref``.
 
     Parameters
     ----------
-    temp: DataArray, ndarray
-        Temperature [Celsius]
-    salt: DataArray, ndarray
-        Salinity [PSU]
-    zref: float, optional
-        Vertical coordinate reference value [m] (Default: 0.0).
-    rho0: float, optional
-        Reference density [kg/m^3] (Default: 1025.0).
+    temp : xarray.DataArray or numpy.ndarray
+        Potential temperature [degC].
+    salt : xarray.DataArray or numpy.ndarray
+        Salinity [PSU].
+    zref : float, default 0.0
+        Reference height z for the potential density [m], positive upwards
+        from the resting sea level z = 0.
+    rho0 : float, default 1025.0
+        Boussinesq reference density [kg m-3].
 
     Returns
     -------
-    DataArray, ndarray
-        Buoyancy [m/s^2].
+    xarray.DataArray or numpy.ndarray
+        Buoyancy [m s-2], of the same type as the inputs.
 
-    Notes
-    -----
-    Equation of state based on ROMS Nonlinear/rho_eos.F
-
+    See Also
+    --------
+    compute_potential_density : The potential density anomaly used.
     """
     g = 9.81
     return -compute_potential_density(temp, salt, zref=zref) * g / rho0
 
 
 def add_insitu_density(ds: xr.Dataset) -> xr.Dataset:
-    """Return a new dataset with an ``insitu_density`` variable added."""
+    """Add the in-situ density.
+
+    Parameters
+    ----------
+    ds : xarray.Dataset
+        ROMS output with ``temp`` and ``salt``, and either ``z_rho`` or the
+        variables needed by :func:`~ucla_roms_post_processing.compute_z_rho`.
+
+    Returns
+    -------
+    xarray.Dataset
+        A new dataset with an ``insitu_density`` variable [kg m-3]. The input
+        is not modified.
+
+    See Also
+    --------
+    compute_density : The equation of state used.
+    """
     z = compute_z_rho(ds)
     density = xr.apply_ufunc(
         compute_density,
@@ -223,12 +248,25 @@ def add_insitu_density(ds: xr.Dataset) -> xr.Dataset:
 
 
 def add_potential_density(ds: xr.Dataset, zref: float = 0.0) -> xr.Dataset:
-    """Return a new dataset with a ``potential_density`` variable added.
+    """Add the potential density anomaly.
 
     Parameters
     ----------
-    zref: float, optional
-        Vertical coordinate reference value [m] (Default: 0.0).
+    ds : xarray.Dataset
+        ROMS output with ``temp`` and ``salt``.
+    zref : float, default 0.0
+        Reference height z [m], positive upwards from the resting sea level
+        z = 0.
+
+    Returns
+    -------
+    xarray.Dataset
+        A new dataset with a ``potential_density`` variable [kg m-3]. The
+        input is not modified.
+
+    See Also
+    --------
+    compute_potential_density : The calculation used.
     """
     sigma = xr.apply_ufunc(
         compute_potential_density,
@@ -253,9 +291,28 @@ def add_potential_density(ds: xr.Dataset, zref: float = 0.0) -> xr.Dataset:
 def add_buoyancy(
     ds: xr.Dataset, zref: float = 0.0, rho0: float | None = None
 ) -> xr.Dataset:
-    """Return a new dataset with a ``buoyancy`` variable added.
+    """Add the buoyancy.
 
-    If rho0 is not provided, it will be taken from the dataset attributes or default to 1025.0.
+    Parameters
+    ----------
+    ds : xarray.Dataset
+        ROMS output with ``temp`` and ``salt``.
+    zref : float, default 0.0
+        Reference height z for the potential density [m], positive upwards
+        from the resting sea level z = 0.
+    rho0 : float, optional
+        Boussinesq reference density [kg m-3]. By default the ``rho0``
+        attribute of ``ds`` is used if present, otherwise 1025.0.
+
+    Returns
+    -------
+    xarray.Dataset
+        A new dataset with a ``buoyancy`` variable [m s-2]. The input is not
+        modified.
+
+    See Also
+    --------
+    compute_buoyancy : The calculation used.
     """
     if rho0 is None:
         rho0 = ds.attrs.get("rho0", DEFAULT_RHO0)
