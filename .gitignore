@@ -18,8 +18,10 @@ __pycache__/
 # UV (package manager)
 # -----------------------------
 .uv/
-.venv/        # UV’s default isolated env
-uv.lock       # UV lock file (optional: track it if desired)
+# uv's default environment. uv.lock is tracked: CI installs from it.
+.venv/
+# Each developer picks their own Python; requires-python sets the range.
+.python-version
 site-packages/
 
 # -----------------------------
