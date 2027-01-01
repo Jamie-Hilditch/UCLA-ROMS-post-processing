@@ -9,12 +9,29 @@ import numpy as np
 import numpy.typing as npt
 import xarray as xr
 
+from ._dims import to_roms_order
 from .grid import compute_z_rho
 
 DEFAULT_RHO0 = 1025.0
 """Default Boussinesq reference density [kg m-3]."""
 
 ArrayLike = npt.NDArray[np.floating] | xr.DataArray
+
+
+def _roms_order(x):
+    """Put a DataArray into ROMS dimension order; leave anything else alone.
+
+    Parameters
+    ----------
+    x : xarray.DataArray, numpy.ndarray or float
+        Input.
+
+    Returns
+    -------
+    xarray.DataArray, numpy.ndarray or float
+        ``x``, transposed to (time, s, eta, xi) if it is a DataArray.
+    """
+    return to_roms_order(x) if isinstance(x, xr.DataArray) else x
 
 
 def compute_density(
@@ -38,7 +55,8 @@ def compute_density(
     Returns
     -------
     xarray.DataArray or numpy.ndarray
-        In-situ density [kg m-3], of the same type as the inputs.
+        In-situ density [kg m-3], of the same type as the inputs. DataArray
+        results have dimensions ordered (time, s, eta, xi).
 
     Notes
     -----
@@ -87,6 +105,7 @@ def compute_density(
     V02 = -1.65460e-6
     W00 = +4.8314e-4
 
+    temp, salt, z = _roms_order(temp), _roms_order(salt), _roms_order(z)
     sqrtS = np.sqrt(salt)
     den1 = (
         Q00
@@ -232,8 +251,8 @@ def add_insitu_density(ds: xr.Dataset) -> xr.Dataset:
     z = compute_z_rho(ds)
     density = xr.apply_ufunc(
         compute_density,
-        ds["temp"],
-        ds["salt"],
+        to_roms_order(ds["temp"]),
+        to_roms_order(ds["salt"]),
         z,
         input_core_dims=[[], [], []],
         output_core_dims=[[]],
@@ -270,8 +289,8 @@ def add_potential_density(ds: xr.Dataset, zref: float = 0.0) -> xr.Dataset:
     """
     sigma = xr.apply_ufunc(
         compute_potential_density,
-        ds["temp"],
-        ds["salt"],
+        to_roms_order(ds["temp"]),
+        to_roms_order(ds["salt"]),
         input_core_dims=[[], []],
         output_core_dims=[[]],
         dask="allowed",
@@ -318,8 +337,8 @@ def add_buoyancy(
         rho0 = ds.attrs.get("rho0", DEFAULT_RHO0)
     buoyancy = xr.apply_ufunc(
         compute_buoyancy,
-        ds["temp"],
-        ds["salt"],
+        to_roms_order(ds["temp"]),
+        to_roms_order(ds["salt"]),
         input_core_dims=[[], []],
         output_core_dims=[[]],
         dask="allowed",

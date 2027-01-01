@@ -10,6 +10,8 @@ from typing import Literal
 import numpy as np
 import xarray as xr
 
+from ._dims import to_roms_order
+
 
 def add_s_coordinates(ds: xr.Dataset) -> xr.Dataset:
     """Add the s-coordinate values as coordinates.
@@ -150,23 +152,47 @@ def _compute_z(
     xarray.DataArray
         Height z [m], positive upwards from the resting sea level, with
         dimensions ordered (time, s, eta, xi) as in ROMS output.
+
+    Raises
+    ------
+    ValueError
+        If ``zeta`` does not end with the horizontal dimensions of ``h``.
     """
     Vtransform = (
         get_vtransform(ds) if Vtransform is None else _validate_vtransform(Vtransform)
     )
     hc = ds.attrs["hc"]
-    h = ds["h"]
-    zeta = ds["zeta"]
+    h = to_roms_order(ds["h"])
+    zeta = to_roms_order(ds["zeta"])
+    leading = zeta.dims[: zeta.ndim - h.ndim]
+    if zeta.dims[len(leading) :] != h.dims:
+        raise ValueError(
+            f"zeta {zeta.dims} and h {h.dims} have different horizontal dimensions"
+        )
+
+    # No input has both the time and the s dimension, so xarray would have to
+    # transpose to produce (time, s, eta, xi). Broadcast numpy-style instead:
+    # the s-profiles get trailing singleton axes and zeta a singleton s axis,
+    # so the result comes out in ROMS order with no transpose in the graph.
+    column = (slice(None),) + (None,) * h.ndim
+    s_ = s.data[column]
+    Cs_ = Cs.transpose(*s.dims).data[column]
+    h_ = h.data
+    zeta_ = zeta.data[(slice(None),) * len(leading) + (None, ...)]
     if Vtransform == 1:
-        z0 = hc * s + (h - hc) * Cs
-        z = z0 + zeta * (1 + z0 / h)
+        z0 = hc * s_ + (h_ - hc) * Cs_
+        z = z0 + zeta_ * (1 + z0 / h_)
     else:
-        z0 = (hc * s + h * Cs) / (hc + h)
-        z = zeta + (zeta + h) * z0
-    # same dimension order for both transformations, following ROMS output:
-    # (time, s, eta, xi), with any other dimensions last
-    leading = [d for d in zeta.dims if d not in h.dims]
-    return z.transpose(*leading, *s.dims, *h.dims, ...)
+        z0 = (hc * s_ + h_ * Cs_) / (hc + h_)
+        z = zeta_ + (zeta_ + h_) * z0
+
+    dims = (*leading, *s.dims, *h.dims)
+    coords = {}
+    for source in (zeta, h, s):
+        for name, coord in source.coords.items():
+            if set(coord.dims) <= set(dims):
+                coords.setdefault(name, coord.variable)
+    return xr.DataArray(z, dims=dims, coords=coords)
 
 
 def compute_z_rho(
@@ -174,7 +200,8 @@ def compute_z_rho(
 ) -> xr.DataArray:
     """Compute the height z of the rho-levels.
 
-    If ``z_rho`` is already in the dataset it is returned unchanged. Otherwise
+    If ``z_rho`` is already in the dataset it is returned, in ROMS dimension
+    order. Otherwise
     it is computed with the ROMS vertical transformation:
 
     * Vtransform = 1 (Song & Haidvogel 1994)::
@@ -205,7 +232,7 @@ def compute_z_rho(
         (time, s_rho, eta_rho, xi_rho).
     """
     if "z_rho" in ds:
-        return ds["z_rho"]
+        return to_roms_order(ds["z_rho"])
     return _compute_z(ds, ds["s_rho"], ds["Cs_r"], Vtransform)
 
 
@@ -214,7 +241,8 @@ def compute_z_w(
 ) -> xr.DataArray:
     """Compute the height z of the w-levels.
 
-    If ``z_w`` is already in the dataset it is returned unchanged. Otherwise it
+    If ``z_w`` is already in the dataset it is returned, in ROMS dimension
+    order. Otherwise it
     is computed as in :func:`compute_z_rho`, using ``s_w`` and ``Cs_w``.
 
     Parameters
@@ -234,7 +262,7 @@ def compute_z_w(
         surface, with dimensions (time, s_w, eta_rho, xi_rho).
     """
     if "z_w" in ds:
-        return ds["z_w"]
+        return to_roms_order(ds["z_w"])
     return _compute_z(ds, ds["s_w"], ds["Cs_w"], Vtransform)
 
 
