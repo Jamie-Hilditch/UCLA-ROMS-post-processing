@@ -1,6 +1,7 @@
 # UCLA-ROMS-post-processing
 
 [![CI](https://github.com/Stanford-Thomas-Group/UCLA-ROMS-post-processing/actions/workflows/ci.yml/badge.svg)](https://github.com/Stanford-Thomas-Group/UCLA-ROMS-post-processing/actions/workflows/ci.yml)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25902570.svg)](https://doi.org/10.5281/zenodo.25902570)
 
 Post-processing of UCLA ROMS output with xarray: s-coordinate heights, seawater density and
 buoyancy, and Ertel potential vorticity on curvilinear grids.
@@ -181,6 +182,11 @@ uv run pytest
 
 If you use this package in published work, please cite it. GitHub's "Cite this repository"
 button, generated from [CITATION.cff](CITATION.cff), gives the citation.
+
+Each release is archived on Zenodo. The DOI
+[10.5281/zenodo.25902570](https://doi.org/10.5281/zenodo.25902570) always resolves to the
+latest release; the Zenodo record lists a DOI for each version, which is better for citing
+the exact version you used.
 
 ## License
 
