@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using these metadata."
+title: "UCLA-ROMS-post-processing"
+abstract: >-
+  Post-processing of UCLA ROMS output with xarray: s-coordinate heights, seawater density
+  and buoyancy, and Ertel potential vorticity on curvilinear grids.
+type: software
+authors:
+  - family-names: Hilditch
+    given-names: Jamie
+    affiliation: "Department of Earth System Science, Stanford University"
+    orcid: "https://orcid.org/0000-0002-7164-9953"
+version: 0.1.0
+date-released: "2027-01-02"
+license: MIT
+repository-code: "https://github.com/Stanford-Thomas-Group/UCLA-ROMS-post-processing"
+keywords:
+  - ROMS
+  - ocean modelling
+  - xarray
+  - potential vorticity
+  - equation of state

@@ -27,7 +27,9 @@ uv add git+https://github.com/Stanford-Thomas-Group/UCLA-ROMS-post-processing
 pip install git+https://github.com/Stanford-Thomas-Group/UCLA-ROMS-post-processing
 ```
 
-To pin a specific version, append a tag or commit, e.g. `...post-processing@<tag>`.
+To pin a release, append its tag, e.g.
+`git+https://github.com/Stanford-Thomas-Group/UCLA-ROMS-post-processing@v0.1.0`. The
+[changelog](CHANGELOG.md) lists what changed in each release.
 
 ## Input data
 
@@ -156,6 +158,29 @@ uv run pytest
   before it can be merged.
 - Every public function needs a complete numpy-style docstring. Ruff and numpydoc enforce
   this.
+- Add a line for any user-visible change under "Unreleased" in [CHANGELOG.md](CHANGELOG.md).
+
+### Making a release
+
+1. On a branch, set the new `version` in `pyproject.toml`, and update `version` and
+   `date-released` in `CITATION.cff`. In `CHANGELOG.md`, move the "Unreleased" entries under
+   a heading for the new version and date, and update the comparison links at the bottom.
+   The tests check that the three files agree.
+2. Open a pull request and merge it.
+3. Tag the merge commit on `main` and push the tag:
+
+   ```bash
+   git switch main && git pull
+   git tag -a v0.2.0 -m "v0.2.0"
+   git push origin v0.2.0
+   ```
+
+4. On GitHub, draft a release from the tag and paste in its changelog entry.
+
+## Citing
+
+If you use this package in published work, please cite it. GitHub's "Cite this repository"
+button, generated from [CITATION.cff](CITATION.cff), gives the citation.
 
 ## License
 

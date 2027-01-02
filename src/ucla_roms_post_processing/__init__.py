@@ -1,5 +1,7 @@
 """Post processing tools for UCLA ROMS output."""
 
+from importlib.metadata import version
+
 from .density import (
     add_buoyancy,
     add_insitu_density,
@@ -18,6 +20,8 @@ from .grid import (
 )
 from .potential_vorticity import add_potential_vorticity, compute_potential_vorticity
 from .time import add_time_coordinate, make_ocean_time_dim
+
+__version__ = version("ucla-roms-post-processing")
 
 __all__ = [
     "add_buoyancy",
