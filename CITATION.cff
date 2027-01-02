@@ -11,6 +11,8 @@ authors:
     affiliation: "Department of Earth System Science, Stanford University"
     orcid: "https://orcid.org/0000-0002-7164-9953"
 version: 0.1.0
+# Zenodo concept DOI: resolves to the latest release
+doi: 10.5281/zenodo.25902570
 date-released: "2027-01-02"
 license: MIT
 repository-code: "https://github.com/Stanford-Thomas-Group/UCLA-ROMS-post-processing"
